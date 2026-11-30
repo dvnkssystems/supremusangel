@@ -12,14 +12,14 @@ log row is mirrored back onto them.
 import frappe
 from frappe.utils import getdate
 
-#: Contact-log outcomes that map cleanly onto the older telecalling status.
+#: Contact-log outcomes that settle the telecalling status (customer_portal's
+#: New / Warm Lead / Cold Lead / Discarded / Converted). Connected and Not Picked
+#: leave it as it is.
 OUTCOME_TO_STATUS = {
-	"Interested": "Interested",
-	"Not Interested": "Not Interested",
-	"DND": "DND",
-	"Connected": "Open",
-	"Not Picked": "Open",
-	"Wrong Number": "Cancelled",
+	"Interested": "Warm Lead",
+	"Not Interested": "Discarded",
+	"DND": "Discarded",
+	"Wrong Number": "Discarded",
 }
 
 
@@ -35,8 +35,16 @@ def sync_contact_log(doc, method=None):
 		doc.custom_next_follow_up_date = latest.next_follow_up
 
 	status = OUTCOME_TO_STATUS.get(latest.outcome)
-	if status and _has_option(doc, "custom_telecalling_status", status):
+	if (
+		status
+		and doc.get("custom_telecalling_status") not in (status, "Converted")
+		and _has_option(doc, "custom_telecalling_status", status)
+	):
 		doc.custom_telecalling_status = status
+		# Warm / Discarded need a reason; the log row says why.
+		if doc.meta.has_field("custom_status_reason"):
+			doc.custom_status_reason = (latest.remark or "").strip() or f"Contact log: {latest.outcome}"
+			doc.flags.status_reason_given = True
 
 	# Default the Lead's RM from whoever has been working it, without
 	# overriding an RM someone set deliberately.
