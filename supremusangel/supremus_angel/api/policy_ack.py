@@ -36,16 +36,25 @@ def get_pending_policies():
     if not policies:
         return []
 
-    # Get already acknowledged policies for this user
-    acknowledged = frappe.get_all(
-        "Company Policy Acknowledgement",
-        filters={"user": user},
-        fields=["policy"],
-    )
-    acknowledged_set = {d.policy for d in acknowledged}
+    acknowledged_set = _acknowledged_policies(user, employee)
 
     pending = [p for p in policies if p["name"] not in acknowledged_set]
     return pending
+
+def _acknowledged_policies(user, employee=None):
+    """Policies this person has acknowledged, under this login or as their employee.
+
+    An acknowledgement is named {employee}-{policy}. Someone whose login changed
+    (a new email on the same Employee) already acknowledged under the old one; going
+    by the login alone asked them again, and saving then failed as a duplicate name.
+    """
+    policies = frappe.get_all("Company Policy Acknowledgement", filters={"user": user}, pluck="policy")
+    if employee:
+        policies += frappe.get_all(
+            "Company Policy Acknowledgement", filters={"employee": employee}, pluck="policy"
+        )
+    return set(policies)
+
 
 @frappe.whitelist()
 def get_employee_for_user():
@@ -83,13 +92,10 @@ def acknowledge_policies(policy_names: str):
     # A browser string longer than the field would refuse the whole acknowledgement.
     ua = (frappe.get_request_header("User-Agent") or "")[:140]
 
+    acknowledged = _acknowledged_policies(user, emp.name if emp else None)
     for policy in names:
-        # Skip if already acknowledged
-        exists = frappe.db.exists(
-            "Company Policy Acknowledgement",
-            {"user": user, "policy": policy},
-        )
-        if exists:
+        # Skip if already acknowledged, under this login or an earlier one
+        if policy in acknowledged:
             continue
 
         doc = frappe.get_doc({
