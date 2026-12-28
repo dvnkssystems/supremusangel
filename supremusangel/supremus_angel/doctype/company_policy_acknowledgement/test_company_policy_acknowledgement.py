@@ -121,3 +121,28 @@ class TestCompanyPolicyAcknowledgement(FrappeTestCase):
 		self.acknowledge_as(user)
 
 		self.assertEqual(len(self.acknowledge_as(user)), 1)
+
+	def test_a_name_taken_by_another_employees_row_does_not_block(self):
+		user = self.make_user("policy.ack.taken@example.com")
+		employee = self.make_employee(user)
+		other = self.make_employee(self.make_user("policy.ack.other@example.com"))
+		# An older row of the other employee carrying this employee's number.
+		frappe.set_user("Administrator")
+		frappe.get_doc(
+			{
+				"doctype": "Company Policy Acknowledgement",
+				"user": "policy.ack.other@example.com",
+				"employee": other,
+				"policy": POLICY,
+				"acknowledged_on": frappe.utils.now_datetime(),
+			}
+		).insert(ignore_permissions=True, set_name=f"{employee}-{POLICY}")
+
+		frappe.set_user(user)
+		self.assertIn(POLICY, [policy.name for policy in get_pending_policies()])
+		rows = self.acknowledge_as(user)
+
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0].employee, employee)
+		self.assertEqual(rows[0].name, f"{employee}-{POLICY}-2")
+		self.assert_not_pending()

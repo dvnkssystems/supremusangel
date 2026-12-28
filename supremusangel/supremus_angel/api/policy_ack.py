@@ -56,6 +56,20 @@ def _acknowledged_policies(user, employee=None):
     return set(policies)
 
 
+def _free_name(name):
+    """name, or name-2, name-3... if a row already has it.
+
+    Older rows carry another employee's number in their name (EMP334's acknowledgement
+    of policy 003 is EMP344-003), so the next {employee}-{policy} can already be taken
+    by someone else's row, and saving then failed as a duplicate name.
+    """
+    candidate, n = name, 1
+    while frappe.db.exists("Company Policy Acknowledgement", candidate):
+        n += 1
+        candidate = f"{name}-{n}"
+    return candidate
+
+
 @frappe.whitelist()
 def get_employee_for_user():
     """
@@ -108,7 +122,7 @@ def acknowledge_policies(policy_names: str):
             "user_agent": ua,
         })
         # Rows are named {employee}-{policy}, which is the same for everyone without an Employee.
-        doc.insert(ignore_permissions=True, set_name=None if emp else f"{user}-{policy}")
+        doc.insert(ignore_permissions=True, set_name=_free_name(f"{emp.name if emp else user}-{policy}"))
 
     frappe.db.commit()
     return {"status": "ok"}
